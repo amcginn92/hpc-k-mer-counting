@@ -76,7 +76,7 @@ for dataset in datasets:
     plt.axhline(1.0, linestyle='--', linewidth=1, label='No speedup')
     plt.xlabel('OpenMP threads')
     plt.ylabel('Speedup (sequential / OpenMP)')
-    plt.title(f'{dataset}: End-to-end counting speedup')
+    plt.title(f'{dataset}: OpenMP counting speedup')
     plt.xticks(threads)
     plt.grid(alpha=0.3)
     plt.legend()

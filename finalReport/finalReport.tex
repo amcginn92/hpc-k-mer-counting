@@ -25,6 +25,27 @@
 
 \maketitle
 
+\begin{abstract}
+This project evaluates the effectiveness of CPU and GPU
+parallelization for k-mer counting in genomic sequences.
+Three implementations were developed using sequential C++,
+OpenMP, and CUDA, and evaluated using the Escherichia coli
+reference genome and human chromosome 18 across k-mer
+lengths of 3, 6, 9, and 12. Correctness was verified against
+an independent Python implementation. OpenMP demonstrated
+performance improvements for larger datasets, although
+thread-local memory allocation and merging overhead limited
+its scalability. CUDA achieved a maximum warm-context
+counting speedup of approximately 15.46, a cold-start
+counting speedup of 2.82, and an end-to-end processing
+speedup of 2.04. The results demonstrate that the
+effectiveness of parallelization depends on dataset size,
+k-mer length, memory requirements, and initialization
+overhead.
+\end{abstract}
+
+\vspace{\baselineskip}
+
 %========================================================== Introduction
 \section{Introduction}
 
@@ -68,7 +89,7 @@ types of tasks.
 
 \vspace{\baselineskip}
 
-To process a set of k-mer (determined by the k value; e.g. k = 4) we first move a sliding window of size k across the entire sequence and extract every k-mer substring.  
+To process a set of k-mers (determined by the k value; e.g. k = 4) we first move a sliding window of size k across the entire sequence and extract every k-mer substring.  
 The first benefit is that we can now compare genomic sequences without simply comparing their complete ordering. Another benefit is that when we 
 break a DNA sequence into many smaller subsequences of a known size, the condensed format allows us to perform computations in parallel, 
 leading to a needed speedup. Although, as the input dataset size and k-value increase, the ability to store the data necessary in main memory becomes 
@@ -79,7 +100,7 @@ increasingly difficult.
 To address this problem, one strategy for storing k-mers is to index an array or a similar data structure for each possible sequence. 
 This allows us to predict the amount of main memory necessary to store all possible combinations for a dataset and set k-mer value.  
 For example, a dataset could have a dedicated array that contains all possible k-mer permutation for k-value set equal to five.  
-We know whether this would be possible or not because the number of possible permutations of such a string with 4  
+We know whether this would be possible or not because the number of possible distinct k-mers of such a string with 4  
 possible bases is:
  
 \[
@@ -96,7 +117,7 @@ e.g. in a 5 k-mer example:
 
 We could then also have an array that holds the count of each k-mer in the dataset. Therefore, we know that we  
 need 1024 representations of the four possible bases. We can then also predict the size of the array used to count those  
-occurrences. To determine the size necessary, we then need to consider the maximum possible number of occurences  
+occurrences. To determine the size necessary, we then need to consider the maximum possible number of occurrences  
 a k-mer can have. This will be dictated by frequency, which we cannot outright predict. However, we  
 can be certain of the total number of possible occurrences based on the dataset size. That is because the maximum  
 value will always be equal to how many possible substrings there are, determined by:
@@ -315,7 +336,7 @@ The algorithms were written using OpenMP for parallelization on multiple CPU cor
 
 
 Both implementations were evaluated using the Escherichia coli reference genome and human chromosome 18, with k-mer lengths of 3, 6, 9, and 12. 
-Performance was measured across ten trials per configuration. The evaluation considers counting time, speedup relative to the sequential baseline, and memory usage. 
+Performance was measured across ten trials per configuration. The evaluation considers counting time, total processing time, speedup relative to the sequential baseline, and memory usage. 
 OpenMP experiments examine thread scaling, thread-local frequency arrays, and merging overhead. CUDA experiments distinguish kernel execution time, warm-context counting time, 
 and cold-start counting time, allowing GPU initialization overhead to be evaluated separately.
 
@@ -343,7 +364,7 @@ could negatively affect the performance impact.
 
 Another method would be to assign each thread with its own array, and then consolidate the data after each thread finishes counting. This would 
 likely lead to an increased problem with the amount of memory required for larger k, which was encountered in the sequential approach. This 
-is because we would have to initialize a $4^k$ array for every thread. For 8 threads and $k=12$ this would already take up 1GB of space. 
+is because we would have to initialize a $4^k$ array for every thread. For 8 threads and $k=12$ this would already take up 1 GiB of memory. 
 
 \vspace{\baselineskip}
 
@@ -394,7 +415,7 @@ when using eight threads.
 
 A second parallel implementation uses CUDA to perform k-mer counting on the GPU. Sequence data is transferred from RAM into the device memory 
 of the GPU. The initial implementation assigns individual k-mer starting positions to GPU threads. Each thread encodes its assigned k-mers using the 
-same two bit representation as the sequential implementation. 
+same two-bit representation as the sequential implementation. 
 
 \vspace{\baselineskip}
 
@@ -407,8 +428,8 @@ distributed across many GPU threads.
 
 \vspace{\baselineskip}
 
-The encoded k-mers resulting from this task are used to index a frequency array stored in GPU global memory. This implementation deals with race conditions 
-using atomic increments. 
+The encoded k-mers resulting from this task are used to index a frequency array stored in GPU global memory. This implementation prevents 
+race conditions using atomic increments. 
 
 \vspace{\baselineskip}
 
@@ -620,6 +641,73 @@ kernel execution, warm-context counting, and cold-start counting times.
 \vspace{\baselineskip}
 
 \input{../source/results/midterm/cuda_timing_table.tex}
+\vspace{\baselineskip}
+
+\subsection{End-to-End Performance Analysis}
+
+\vspace{\baselineskip}
+
+Consistent timing boundaries were used across all three
+implementations, beginning immediately before the construction
+of the KmerCounter object and ending upon completion of the
+counting operation. Command-line argument validation, optional
+CSV output, and final application teardown were excluded from
+the measurements.
+
+\vspace{\baselineskip}
+
+Although the previous experiments demonstrate the performance
+improvements associated with parallel k-mer counting, they do not
+account for the complete processing time of each implementation.
+Table~\ref{tab:total_processing_time} compares the total processing
+time, including object construction, FASTA loading, and the
+counting operation. For CUDA, this additionally includes context
+initialization, device memory allocation, and data transfers.
+The OpenMP configurations were selected based on the lowest mean
+total processing time rather than the lowest mean counting time.
+
+\vspace{\baselineskip}
+
+For human chromosome 18 at $k = 12$, CUDA achieved an end-to-end
+speedup of approximately 2.04, compared to the previously measured
+cold-start and warm-context counting speedups of 2.82 and 15.46,
+respectively. Of the 422.90 ms required for total CUDA processing,
+approximately 181.37 ms was spent on host-side preparation,
+197.54 ms on CUDA initialization, and 43.99 ms on the
+warm-context counting operation.
+
+\vspace{\baselineskip}
+
+These results demonstrate the limitations of accelerating an
+individual operation within a larger processing pipeline. Although
+CUDA significantly reduces the time required for k-mer counting,
+the performance improvements are limited by the remaining
+operations that are not accelerated. This is consistent with
+Amdahl's Law. For smaller workloads, the additional overhead
+associated with CUDA outweighs the benefits of GPU parallelization,
+making the sequential implementation more efficient in terms of
+total processing time.
+
+\vspace{\baselineskip}
+\begin{table}[htbp]
+    \centering
+    \caption{Mean total processing time across ten trials (ms)}
+    \label{tab:total_processing_time}
+    \begin{tabular}{lrrrrr}
+        \hline
+        Dataset & $k$ & Sequential & OpenMP & CUDA & CUDA Speedup \\
+        \hline
+        ecoli.fasta & 3  & 11.51  & 12.62 (8T)   & 200.70 & 0.06 \\
+        ecoli.fasta & 6  & 10.93  & 11.72 (8T)   & 198.47 & 0.06 \\
+        ecoli.fasta & 9  & 15.34  & 16.11 (8T)   & 198.07 & 0.08 \\
+        ecoli.fasta & 12 & 115.01 & 190.41 (1T)  & 297.65 & 0.39 \\
+        chr18.fa    & 3  & 238.47 & 185.69 (16T) & 332.53 & 0.72 \\
+        chr18.fa    & 6  & 191.60 & 170.35 (16T) & 323.65 & 0.59 \\
+        chr18.fa    & 9  & 230.17 & 193.49 (8T)  & 330.80 & 0.70 \\
+        chr18.fa    & 12 & 862.69 & 556.94 (4T)  & 422.90 & 2.04 \\
+        \hline
+    \end{tabular}
+\end{table}
 
 \vspace{\baselineskip}
 
@@ -640,6 +728,23 @@ across all tested k-mer lengths. At $k=12$, the sequential implementation requir
 680.26 ms, while the fastest OpenMP configuration required 381.61 ms using four threads. This
 corresponds to a speedup of approximately 1.78. However, the additional memory required for
 thread-local counter arrays reduced the benefits of increasing the thread count beyond four.
+
+\vspace{\baselineskip}
+
+The single-threaded OpenMP implementation also showed slower
+performance than the sequential implementation. At larger values of $k$, a significant portion 
+of this discrepancy can be attributed to the additional allocation and initialization of a thread-local 
+frequency array, which becomes increasingly expensive
+as $k$ increases. Additionally, the reduction to a global array is redundant
+when using a single thread, as the final frequency counts are
+already contained within a single local array. Nevertheless, the
+implementation iterates over all $4^k$ entries to transfer these
+counts into the global frequency array. Additional overhead may
+also result from sequence partitioning and OpenMP runtime initialization and completion.
+These operations are not required by the sequential implementation,
+which updates the global frequency array directly, and explain the observed initial 
+decrease in speedup. An additional optimization that could improve upon this would be 
+handling the special case of single-threaded runs by calling into the sequential implementation.
 
 \vspace{\baselineskip}
 
@@ -711,9 +816,12 @@ and the overhead associated with merging their results.
 
 CUDA demonstrated the greatest performance improvement for larger workloads. For chromosome 18 at
 $k=12$, CUDA achieved a speedup of approximately 2.82 under cold-start conditions and 15.46 with an
-initialized CUDA context. These results highlight the importance of distinguishing GPU kernel execution
-from the additional costs of initialization, memory allocation, and data transfers when evaluating
-parallel performance.
+initialized CUDA context. When considering end-to-end processing time, including FASTA
+loading and host-side initialization, CUDA achieved a maximum speedup of approximately 2.04 for chromosome
+ 18 at $k = 12$. The difference between counting speedup and end-to-end speedup demonstrates the limitations 
+ of accelerating an individual operation within a larger processing pipeline. These results 
+ also highlight the importance of distinguishing GPU kernel execution from the additional costs of 
+ initialization, memory allocation, and data transfers when evaluating parallel performance.
 
 \vspace{\baselineskip}
 
